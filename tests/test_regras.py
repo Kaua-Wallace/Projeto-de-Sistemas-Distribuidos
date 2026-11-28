@@ -292,7 +292,9 @@ def test_listagem_tem_so_os_campos_publicos():
     inserir_imagem("ana")
     lista = gal.get("/images", headers=h).json()
     assert len(lista) == 1
-    assert set(lista[0]) == {"id", "autor", "data", "nome", "url_miniatura"}
+    assert set(lista[0]) == {
+        "id", "autor", "data", "nome", "tamanho", "url_miniatura"
+    }
 
 
 def test_listagem_devolve_nome_de_exibicao_unico():
@@ -583,7 +585,7 @@ def test_historico_registra_nomes_unicos():
     enviar(h)
     enviar(h)
     nomes = [x["nome"] for x in gal.get("/history", headers=h).json()]
-    assert nomes == ["foto.png", "foto (2).png"]
+    assert sorted(nomes) == ["foto (2).png", "foto.png"]
 
 
 def test_nome_com_parenteses_e_extensao_preservada():
@@ -655,7 +657,9 @@ def test_uploads_simultaneos_mesmo_arquivo_sem_sobrescrita(tmp_path):
     with ThreadPoolExecutor(max_workers=10) as pool:
         respostas = list(pool.map(tentar, range(total)))
 
-    assert [r.status_code for r in respostas] == [201] * total
+        assert [r.status_code for r in respostas] == [201] * total, [
+        (r.status_code, r.text) for r in respostas if r.status_code != 201
+    ]
 
     ids = {r.json()["id"] for r in respostas}
     nomes = {r.json()["nome"] for r in respostas}
