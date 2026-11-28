@@ -10,9 +10,10 @@ import time
 import uuid
 from datetime import datetime
 from pathlib import Path
+from typing import Literal
 
 import httpx
-from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -163,11 +164,12 @@ def caminho_no_storage(subpasta: str, usuario: str, nome_arquivo: str) -> Path:
         or any(sep in parte for parte in partes for sep in ("/", "\\"))
     ):
         raise HTTPException(422, "Caminho de armazenamento inválido")
-    raiz = (STORAGE / subpasta).resolve()
-    destino = (STORAGE / subpasta / usuario / nome_arquivo).resolve()
-    if destino.parent.parent != raiz:
+    (STORAGE / subpasta / usuario).mkdir(parents=True, exist_ok=True)
+    raiz = (STORAGE / subpasta).resolve(strict=True)
+    pasta = (STORAGE / subpasta / usuario).resolve(strict=True)
+    if pasta.parent != raiz:
         raise HTTPException(422, "Caminho de armazenamento inválido")
-    return destino
+    return pasta / nome_arquivo
 
 # remove componentes de caminho e caracteres inadequados do nome original do arquivo
 def nome_seguro(nome_bruto: str | None, padrao: str) -> str:
@@ -497,16 +499,32 @@ def persistir_arquivos(
 
 
 @app.get("/images")
-def listar(_: str = Depends(usuario_logado)):
+def listar(
+    autor: str | None = None,
+    ordem: Literal["data_desc", "data_asc"] = "data_desc",
+    limit: int = Query(default=100, ge=1),
+    offset: int = Query(default=0, ge=0),
+    _: str = Depends(usuario_logado),
+):
+    with LOCK_METADADOS:
+        todas = list(imagens.values())
+    selecionadas = (i for i in todas if autor is None or i["autor"] == autor)
+    ordenadas = sorted(
+        selecionadas,
+        key=lambda imagem: imagem["data"],
+        reverse=ordem == "data_desc",
+    )
+    pagina = ordenadas[offset:offset + limit]
     return [
         {
             "id": i["id"],
             "autor": i["autor"],
             "data": i["data"],
             "nome": i["nome"],
+            "tamanho": i["tamanho"],
             "url_miniatura": i["url_miniatura"],
         }
-        for i in list(imagens.values())
+        for i in pagina
     ]
 
 
@@ -538,7 +556,20 @@ def download(img_id: str, _: str = Depends(usuario_logado)):
 
 @app.get("/history")
 def meu_historico(usuario: str = Depends(usuario_logado)):
-    return [h for h in historico if h["usuario"] == usuario]
+    with LOCK_METADADOS:
+        todos = list(historico)
+    envios = sorted(
+        (h for h in todos if h["usuario"] == usuario),
+        key=lambda envio: envio["data"],
+        reverse=True,
+    )
+    return [
+        {
+            **envio,
+            "url_miniatura": f"/images/{envio['image_id']}/thumbnail",
+        }
+        for envio in envios
+    ]
 
 
 # Interface web (HTML/CSS/JS) servida na mesma origem da API: dispensa CORS.
