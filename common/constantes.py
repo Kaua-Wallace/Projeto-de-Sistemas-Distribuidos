@@ -9,6 +9,7 @@ TIPOS_ACEITOS = {
 
 FORMATO_PARA_MIME = {
     "JPEG": "image/jpeg",
+    "MPO": "image/jpeg",
     "PNG": "image/png",
     "GIF": "image/gif",
     "WEBP": "image/webp",
