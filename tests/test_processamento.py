@@ -134,3 +134,16 @@ def test_orientacao_exif_e_respeitada():
     Image.new("RGB", (200, 100), "green").save(b, "JPEG", exif=exif)
     largura, altura = miniatura_de(b.getvalue(), "image/jpeg").size
     assert altura > largura
+
+
+def test_jpeg_mpo_de_celular_e_aceito():
+    b = io.BytesIO()
+    Image.new("RGB", (200, 100), "red").save(
+        b, "MPO", save_all=True, append_images=[Image.new("RGB", (200, 100), "blue")]
+    )
+    assert Image.open(io.BytesIO(b.getvalue())).format == "MPO"
+    r = client.post(
+        "/internal/thumbnail",
+        files={"file": ("foto.jpg", b.getvalue(), "image/jpeg")},
+    )
+    assert r.status_code == 200
