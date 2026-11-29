@@ -1,6 +1,6 @@
 # Contrato da API REST
 
-Rotas protegidas usam o header `Authorization: Bearer <token>`. Sem token, ou com token inválido, a resposta é `401`.
+Rotas protegidas usam o cabeçalho `Authorization: Bearer <token>`. Sem token, ou com token inválido ou expirado, a resposta é `401`. Os tokens têm validade padrão de 24 horas, configurável pela variável `TOKEN_TTL_SEGUNDOS`.
 
 ## Galeria — http://localhost:8001
 
@@ -12,8 +12,14 @@ Rotas protegidas usam o header `Authorization: Bearer <token>`. Sem token, ou co
 
 `201` `{"username": "ana"}` · `409` usuário existe · `422` username ou senha fora do formato
 
+O username deve ter de 3 a 30 caracteres, usar letras ASCII, números, `_`, `.` ou `-` e não pode começar com ponto. A senha deve ter ao menos 6 caracteres. As senhas são armazenadas como hashes PBKDF2-SHA256 com salt aleatório.
+
 ### POST /auth/login
 Mesmo corpo do cadastro. `200` `{"token": "abc123..."}` · `401` credenciais inválidas
+
+### POST /auth/logout
+
+Requer autenticação. Invalida o token enviado no cabeçalho e retorna `204` sem corpo. A interface atual limpa a sessão local ao clicar em **Sair**, mas não chama essa rota; para invalidar o token no servidor, o cliente deve fazer a chamada explicitamente.
 
 ### POST /images
 `multipart/form-data` com o campo `file` (jpeg, png, gif ou webp, até 5 MB).
@@ -29,8 +35,8 @@ curl -X POST localhost:8001/images -H "Authorization: Bearer $TOKEN" -F "file=@f
 {"id": "32fe5d7c-...", "autor": "ana", "data": "2026-11-17T01:50:00", "nome": "foto.png",
  "tipo": "image/png", "tamanho": 1949, "url_miniatura": "/images/32fe5d7c-.../thumbnail"}
 ```
-`400` vazio · `401` sem token · `413` maior que 5 MB (também rejeitado cedo pelo `Content-Length`) ·
-`415` tipo inválido (declarado ou real) · `422` sem arquivo, imagem corrompida, formato real diferente do
+`400` vazio · `401` sem token · `413` maior que 5 MiB (também rejeitado cedo pelo `Content-Length`) ·
+`415` MIME declarado não aceito · `422` sem arquivo, imagem corrompida, formato real não suportado, formato real diferente do
 declarado ou dimensões excessivas · `500` falha ao gravar no disco ou registrar os metadados (os arquivos
 são removidos) · `502` falha inesperada no Processamento · `503` Processamento indisponível
 
@@ -74,7 +80,11 @@ Retorna somente os uploads do usuário autenticado, ordenados do mais recente pa
 ```
 `401` sem token
 
-## Processamento — http://localhost:8002 (interna)
+## Processamento — porta 8002
+
+No Docker Compose, a Galeria chama o Processamento pelo endereço interno `http://processing:8002`. A publicação `8002:8002` no Compose permite testes diretos pelo host; não é necessária à comunicação entre contêineres. Em execução local sem Docker, os dois serviços usam `localhost`.
+
+O serviço não implementa autenticação própria nesta rota. `X-User-Context` é somente contexto para os logs e pode ser omitido; não deve ser tratado como credencial.
 
 ### POST /internal/thumbnail
 `multipart/form-data` com o campo `file`. A Galeria também envia `X-User-Context` para correlacionar
@@ -89,7 +99,7 @@ curl -X POST http://localhost:8002/internal/thumbnail \
 ```
 
 `200` corpo = bytes `image/jpeg` (lado máx. 256 px) ·
-`400` vazio · `413` grande · `415` tipo inválido (declarado ou formato real) · `422` imagem corrompida,
+`400` vazio · `413` grande · `415` MIME declarado não aceito ou formato real não suportado · `422` imagem corrompida,
 formato real diferente do declarado ou dimensões excessivas (limite de 40 milhões de pixels)
 
 A miniatura respeita a orientação EXIF e compõe imagens com transparência sobre fundo branco.

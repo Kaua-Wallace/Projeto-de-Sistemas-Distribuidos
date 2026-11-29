@@ -1,9 +1,11 @@
-# Galeria Colaborativa de Imagens
+﻿# Galeria Colaborativa de Imagens
 
-Projeto de Sistemas Distribuídos — **Entrega 3 (Interface e Persistência)**.
-Repositório de imagens colaborativo: o usuário se cadastra, envia fotos (`multipart/form-data`), lista as imagens (autor, data e miniatura), vê a prévia e baixa o original. O sistema guarda um histórico de uploads.
+Projeto de Sistemas Distribuídos — **Entregas 1, 2 e 3**.
+Repositório colaborativo de imagens: o usuário se cadastra, envia fotos (`multipart/form-data`), consulta a galeria (autor, data e miniatura), vê a prévia e baixa o original. O sistema mantém um histórico individual de uploads. Este README descreve a implementação atual e as instruções para reproduzi-la.
 
-**Estado atual:** os dois microsserviços rodam e se comunicam de verdade. Upload com autenticação, geração de miniatura pelo Processamento, listagem, prévia, download e histórico funcionam via `curl`. Os dois serviços atendem requisições concorrentes e exibem logs estruturados em JSON.
+**Estado atual:** os dois microsserviços se comunicam por HTTP. O fluxo de cadastro, autenticação, upload, miniatura, listagem, prévia, download e histórico está implementado. A interface web é servida pela Galeria. Há testes automatizados, smoke test e script de carga; as instruções estão abaixo.
+
+As entregas incrementais cobrem os itens definidos nos documentos do projeto: arquitetura, estado e contrato REST (Entrega 1); serviços funcionais, comunicação, operações, concorrência e logs (Entrega 2); interface integrada, histórico, feedback visual e persistência (Entrega 3). O roteiro de trabalho da Entrega 3 também recomenda proteções e testes complementares, descritos onde se aplicam neste README e no contrato da API.
 
 ## Tecnologia escolhida
 
@@ -28,7 +30,7 @@ flowchart LR
 
 **Como um chama o outro:** no upload, a Galeria valida o arquivo e envia a imagem ao Processamento (`POST /internal/thumbnail`). O Processamento devolve a miniatura em JPEG, e a Galeria grava original e miniatura em disco, registra os metadados e o histórico. Se o Processamento estiver fora do ar, o upload falha com `503`.
 
-## ## Estado central (Galeria, SQLite + cache em memória)
+## Estado central (Galeria, SQLite + cache em memória)
 
 | Estrutura | Conteúdo |
 |---|---|
@@ -37,7 +39,7 @@ flowchart LR
 | `imagens` | `id → {id, autor, data, nome, tipo, tamanho, caminho_original, caminho_miniatura, url_miniatura}` |
 | `historico` | lista de uploads `{usuario, image_id, nome, data}` |
 
-Tudo é gravado no SQLite (`storage/galeria.db`) a cada alteração e recarregado na inicialização; os dicionários em memória funcionam como cache. Reiniciar a Galeria **não** perde usuários, metadados nem histórico. Os tokens expiram em 24 h (`TOKEN_TTL_SEGUNDOS`) e podem ser encerrados com `POST /auth/logout`.
+Tudo é gravado no SQLite (`storage/galeria.db`) a cada alteração e recarregado na inicialização; os dicionários em memória funcionam como cache. Reiniciar a Galeria **não** perde usuários, metadados nem histórico, desde que o diretório `storage/` seja mantido. Os tokens expiram em 24 h (`TOKEN_TTL_SEGUNDOS`) e a API oferece `POST /auth/logout`. O botão Sair da interface limpa a sessão do navegador, mas atualmente não chama essa rota para invalidar o token no servidor.
 
 **Armazenamento em pastas por usuário:**
 ```
@@ -66,7 +68,7 @@ storage/
 
 - A Galeria chama o Processamento com um `httpx.AsyncClient` criado uma única vez (no `lifespan`) e reutilizado, então a espera pela miniatura não bloqueia as outras requisições. O timeout é configurável com `PROCESSING_TIMEOUT_SECONDS` (padrão 10 s).
 - No Processamento, o trabalho de CPU do Pillow roda em uma thread separada (`run_in_threadpool`), fora do event loop.
-- **Não use `--workers` maior que 1** no uvicorn: o estado é em memória, e cada worker teria seus próprios usuários e tokens. A concorrência vem do `async`.
+- **Não use `--workers` maior que 1** no uvicorn: os caches de estado são em memória, e cada worker teria sua própria cópia. A concorrência vem do `async`, das threads e dos locks.
 
 O script `scripts/teste_concorrencia.py` cadastra N usuários e dispara N uploads simultâneos. Com os serviços rodando:
 
@@ -74,11 +76,11 @@ O script `scripts/teste_concorrencia.py` cadastra N usuários e dispara N upload
 python scripts/teste_concorrencia.py --total 30
 ```
 
-Resultado obtido no QA desta entrega: `Uploads solicitados: 30 · Sucessos: 30 · Falhas: 0 · Tempo total: 0.60 segundos`.
+Resultado registrado em uma execução: `Uploads solicitados: 30 · Sucessos: 30 · Falhas: 0 · Tempo total: 0.60 segundos`. O resultado depende do ambiente e não é garantia de desempenho.
 
-**Limitações conhecidas**
+**Decisões e limitações conhecidas**
 
-O uvicorn utiliza 1 worker, pois o estado é mantido em memória e dividido entre processos poderia causar inconsistências. Além disso, qualquer usuário logado vê todas as imagens, por ser uma galeria colaborativa.
+O Uvicorn utiliza 1 worker, pois os caches são mantidos em memória e não são compartilhados entre processos. Qualquer usuário autenticado pode ver e baixar todas as imagens, por se tratar de uma galeria colaborativa; o histórico é individual. A rota interna do Processamento não tem autenticação própria. No Compose, sua porta é publicada no host para testes diretos, embora a comunicação entre contêineres use a rede interna. Essa publicação é apropriada para desenvolvimento local; uma implantação acessível a terceiros precisa restringir o acesso.
 
 ## Logs
 
@@ -112,7 +114,9 @@ Trecho real de um upload (saída dos dois serviços):
 | GET | `/images/{id}/download` | download do original |
 | GET | `/history` | histórico de uploads do usuário logado |
 
-**Processamento (:8002, rota interna)**
+**Processamento (:8002)**
+
+No Compose, a Galeria o acessa pela rede interna. A porta também é publicada no host para health check manual e testes diretos; isso é uma conveniência de desenvolvimento, não uma dependência entre os contêineres. A rota de miniatura não tem autenticação própria. `X-User-Context` é apenas contexto para logs.
 
 | Método | Rota | Descrição |
 |---|---|---|
@@ -225,7 +229,7 @@ Com os serviços rodando, execute o teste de carga na raiz do projeto:
 python scripts/teste_carga.py --usuarios 20 --ciclos 5 --concorrencia 20
 ```
 
-Resultado obtido no relatório: 400 requisições em 4.39 s, taxa média de 91.1 req/s e 0 erros. Upload teve média de 555.7 ms e p95 de 592.3 ms; listagem, prévia e download tiveram média de 8.3 ms, 19.3 ms e 20.2 ms, respectivamente. Consulte [`docs/relatorio_carga.md`](docs/relatorio_carga.md) para a tabela completa.
+Na execução registrada, foram 400 requisições em 4.39 s, taxa média de 91.1 req/s e 0 erros. Upload teve média de 555.7 ms e p95 de 592.3 ms; listagem, prévia e download tiveram média de 8.3 ms, 19.3 ms e 20.2 ms, respectivamente. São medições daquele ambiente, não uma garantia. Consulte [`docs/relatorio_carga.md`](docs/relatorio_carga.md) para os parâmetros e a tabela completa.
 
 ### 4. Rodar com Docker
 
@@ -235,7 +239,7 @@ Requer Docker Desktop ou Docker Engine com suporte a contêineres Linux e Docker
 docker compose up --build
 ```
 
-O Compose constrói e inicia os dois serviços. Os comandos do Uvicorn usam `--host 0.0.0.0` para aceitar conexões encaminhadas pelas portas do contêiner. A Galeria fica disponível em http://localhost:8001/docs e o Processamento em http://localhost:8002. Dentro da rede do Compose, a Galeria chama o Processamento pelo nome do serviço (`processing:8002`); `localhost` dentro de um contêiner apontaria para o próprio contêiner. O Compose aguarda o healthcheck do Processamento antes de iniciar a Galeria.
+O Compose constrói e inicia os dois serviços. Os comandos do Uvicorn usam `--host 0.0.0.0` para aceitar conexões encaminhadas pelas portas do contêiner. A Galeria fica disponível em http://localhost:8001/docs e o Processamento em http://localhost:8002. A porta 8002 publicada permite testes diretos pelo host, mas não é necessária para a comunicação entre contêineres: a Galeria chama o Processamento pelo nome do serviço (`processing:8002`) na rede interna. O endpoint interno não autentica chamadas, portanto não se deve publicar essa porta em ambiente acessível a terceiros sem controle de acesso. O Compose aguarda o healthcheck do Processamento antes de iniciar a Galeria.
 
 O volume `./storage:/app/storage` mantém os arquivos enviados na pasta `storage/` do projeto. O banco galeria.db fica no mesmo volume e os dados sobrevivem a docker compose restart e docker compose down. Para encerrar, use `Ctrl+C`; para remover os contêineres e a rede, execute `docker compose down`.
 
