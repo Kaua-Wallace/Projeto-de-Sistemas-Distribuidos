@@ -36,7 +36,11 @@ def enviar(headers, nome="foto.png", dados=None, tipo="image/png"):
 
 
 def arquivos_no_disco(raiz):
-    return [p for p in raiz.rglob("*") if p.is_file()]
+    # ignora o banco SQLite (galeria.db e arquivos auxiliares), que vive no mesmo storage
+    return [
+        p for p in raiz.rglob("*")
+        if p.is_file() and not p.name.startswith("galeria.db")
+    ]
 
 
 # isolamento e utilitarios
@@ -370,7 +374,7 @@ def test_nome_malicioso_nao_escapa_do_storage(tmp_path):
     assert not (tmp_path.parent.parent / "fuga.png").exists()
     # tudo foi gravado em storage/<originals|thumbnails>/ana/<uuid>.<ext>
     for arquivo in tmp_path.rglob("*"):
-        if arquivo.is_file():
+        if arquivo.is_file() and not arquivo.name.startswith("galeria.db"):
             assert arquivo.parent.parent.name in ("originals", "thumbnails")
             assert arquivo.parent.name == "ana"
     down = gal.get(f"/images/{r.json()['id']}/download", headers=h)
@@ -384,7 +388,7 @@ def test_nome_com_barra_invertida_nao_vira_caminho(tmp_path):
     assert "\\" not in r.json()["nome"]
     assert "/" not in r.json()["nome"]
     for arquivo in tmp_path.rglob("*"):
-        if arquivo.is_file():
+        if arquivo.is_file() and not arquivo.name.startswith("galeria.db"):
             assert arquivo.parent.name == "ana"
 
 
@@ -630,6 +634,19 @@ def test_falha_no_historico_desfaz_metadados_e_arquivos(tmp_path, monkeypatch):
     assert enviar(h).status_code == 500
     assert galeria.imagens == {}
     assert list(galeria.historico) == []
+    assert arquivos_no_disco(tmp_path) == []
+
+
+def test_falha_no_banco_desfaz_memoria_e_arquivos(tmp_path, monkeypatch):
+    h = cadastrar_e_logar("ana")
+
+    def falha(*args, **kwargs):
+        raise RuntimeError("banco indisponível simulado")
+
+    monkeypatch.setattr(galeria.db, "salvar_imagem", falha)
+    assert enviar(h).status_code == 500
+    assert galeria.imagens == {}
+    assert galeria.historico == []
     assert arquivos_no_disco(tmp_path) == []
 
 
