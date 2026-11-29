@@ -8,13 +8,19 @@ Rotas protegidas usam o header `Authorization: Bearer <token>`. Sem token, ou co
 ```json
 {"username": "ana", "password": "segredo"}
 ```
-`201` `{"username": "ana"}` · `409` usuário existe · `422` formato inválido
+`username`: 3 a 30 caracteres, apenas letras, números, `_`, `.` e `-`, sem iniciar com ponto; `password`: mínimo 6.
+
+`201` `{"username": "ana"}` · `409` usuário existe · `422` username ou senha fora do formato
 
 ### POST /auth/login
 Mesmo corpo do cadastro. `200` `{"token": "abc123..."}` · `401` credenciais inválidas
 
 ### POST /images
 `multipart/form-data` com o campo `file` (jpeg, png, gif ou webp, até 5 MB).
+
+O `nome` retornado é o nome de exibição, único por usuário: um segundo `foto.png` do mesmo usuário vira
+`foto (2).png`, o terceiro `foto (3).png`. O arquivo em disco usa sempre um UUID, então nada é sobrescrito,
+mesmo com uploads simultâneos. O tipo é validado pelo `Content-Type` **e** pelo formato real da imagem.
 ```bash
 curl -X POST localhost:8001/images -H "Authorization: Bearer $TOKEN" -F "file=@foto.png"
 ```
@@ -23,9 +29,10 @@ curl -X POST localhost:8001/images -H "Authorization: Bearer $TOKEN" -F "file=@f
 {"id": "32fe5d7c-...", "autor": "ana", "data": "2026-11-17T01:50:00", "nome": "foto.png",
  "tipo": "image/png", "tamanho": 1949, "url_miniatura": "/images/32fe5d7c-.../thumbnail"}
 ```
-`400` vazio · `401` sem token · `413` maior que 5 MB · `415` tipo inválido · `422` sem arquivo ou
-imagem corrompida (repassado do Processamento) · `502` falha inesperada no Processamento ·
-`503` Processamento indisponível
+`400` vazio · `401` sem token · `413` maior que 5 MB (também rejeitado cedo pelo `Content-Length`) ·
+`415` tipo inválido (declarado ou real) · `422` sem arquivo, imagem corrompida, formato real diferente do
+declarado ou dimensões excessivas · `500` falha ao gravar no disco ou registrar os metadados (os arquivos
+são removidos) · `502` falha inesperada no Processamento · `503` Processamento indisponível
 
 ### GET /images
 Lista as imagens de todos os usuários, mais recentes primeiro por padrão. Parâmetros opcionais:
@@ -82,4 +89,7 @@ curl -X POST http://localhost:8002/internal/thumbnail \
 ```
 
 `200` corpo = bytes `image/jpeg` (lado máx. 256 px) ·
-`400` vazio · `413` grande · `415` tipo inválido · `422` imagem corrompida
+`400` vazio · `413` grande · `415` tipo inválido (declarado ou formato real) · `422` imagem corrompida,
+formato real diferente do declarado ou dimensões excessivas (limite de 40 milhões de pixels)
+
+A miniatura respeita a orientação EXIF e compõe imagens com transparência sobre fundo branco.
