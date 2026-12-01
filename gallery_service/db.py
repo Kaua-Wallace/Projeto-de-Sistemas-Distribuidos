@@ -110,6 +110,50 @@ def salvar_imagem(img: dict, envio: dict) -> None:
         )
 
 
+def sanear_orfaos() -> dict[str, int]:
+    """Remove registros de imagens cujos arquivos não existem mais no disco.
+
+    Também remove entradas de histórico sem imagem correspondente para manter
+    consistência entre as tabelas.
+    """
+    with _lock, _con():
+        c = _con()
+        registros = list(
+            c.execute(
+                "SELECT id, caminho_original, caminho_miniatura FROM imagens"
+            )
+        )
+        ids_orfaos = [
+            r["id"]
+            for r in registros
+            if not Path(r["caminho_original"]).is_file()
+            or not Path(r["caminho_miniatura"]).is_file()
+        ]
+
+        imagens_removidas = 0
+        historico_removido = 0
+
+        if ids_orfaos:
+            placeholders = ",".join("?" * len(ids_orfaos))
+            historico_removido += c.execute(
+                f"DELETE FROM historico WHERE image_id IN ({placeholders})",
+                ids_orfaos,
+            ).rowcount
+            imagens_removidas = c.execute(
+                f"DELETE FROM imagens WHERE id IN ({placeholders})",
+                ids_orfaos,
+            ).rowcount
+
+        historico_removido += c.execute(
+            "DELETE FROM historico WHERE image_id NOT IN (SELECT id FROM imagens)"
+        ).rowcount
+
+    return {
+        "imagens_removidas": imagens_removidas,
+        "historico_removido": historico_removido,
+    }
+
+
 def carregar(agora: float):
     """Devolve (usuarios, tokens, imagens, historico) para repovoar a memória."""
     with _lock, _con():

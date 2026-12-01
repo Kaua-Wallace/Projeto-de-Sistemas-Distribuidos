@@ -65,6 +65,14 @@ def usuario_para_log(request: Request) -> str | None:
 async def lifespan(app: FastAPI):
     app.state.processing_client = criar_cliente_processamento()
     db.iniciar(STORAGE / "galeria.db")
+    saneamento = db.sanear_orfaos()
+    if saneamento["imagens_removidas"] or saneamento["historico_removido"]:
+        log_evento(
+            "saneamento_orfaos",
+            servico="gallery",
+            imagens_removidas=saneamento["imagens_removidas"],
+            historico_removido=saneamento["historico_removido"],
+        )
     carregar_estado()
     try:
         yield
