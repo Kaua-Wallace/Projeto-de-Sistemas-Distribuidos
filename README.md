@@ -191,7 +191,19 @@ pip install -r requirements.txt
 .\scripts\rodar.ps1
 ```
 
-O script sobe o Processamento (:8002), espera ele responder e sobe a Galeria (:8001). `Ctrl+C` encerra os dois.
+O script sobe o Processamento (:8002), espera ele responder e sobe a Galeria (:8001), disponível neste PC e na rede local. `Ctrl+C` encerra os dois.
+
+#### Acessar de outro PC na mesma rede
+
+Deixe os serviços rodando em apenas um PC. No segundo PC, abra `http://IP_DO_SERVIDOR:8001/app`, substituindo `IP_DO_SERVIDOR` pelo IPv4 do computador que iniciou os serviços (no Windows, encontre-o com `ipconfig`; no Linux/macOS, com `ip -4 addr`). Não use `localhost` no segundo PC: esse endereço apontaria para o próprio computador.
+
+Se o firewall do servidor bloquear a conexão, permita entrada TCP na porta 8001 somente no perfil de rede privada. No Windows, uma regra pode ser criada em PowerShell como administrador:
+
+```powershell
+New-NetFirewallRule -DisplayName "Galeria Colaborativa (LAN)" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 8001 -Profile Private
+```
+
+Não é necessário abrir a porta 8002 para os outros computadores; o Serviço de Processamento é usado pela Galeria.
 
 Alternativa manual, em **dois terminais** na raiz do projeto:
 
@@ -200,7 +212,7 @@ Alternativa manual, em **dois terminais** na raiz do projeto:
 python -m uvicorn processing_service.main:app --port 8002
 
 # terminal 2 — Galeria
-python -m uvicorn gallery_service.main:app --port 8001
+python -m uvicorn gallery_service.main:app --host 0.0.0.0 --port 8001
 ```
 
 Documentação interativa: http://localhost:8001/docs
@@ -239,13 +251,13 @@ Requer Docker Desktop ou Docker Engine com suporte a contêineres Linux e Docker
 docker compose up --build
 ```
 
-O Compose constrói e inicia os dois serviços. Os comandos do Uvicorn usam `--host 0.0.0.0` para aceitar conexões encaminhadas pelas portas do contêiner. A Galeria fica disponível em http://localhost:8001/docs e o Processamento em http://localhost:8002. A porta 8002 publicada permite testes diretos pelo host, mas não é necessária para a comunicação entre contêineres: a Galeria chama o Processamento pelo nome do serviço (`processing:8002`) na rede interna. O endpoint interno não autentica chamadas, portanto não se deve publicar essa porta em ambiente acessível a terceiros sem controle de acesso. O Compose aguarda o healthcheck do Processamento antes de iniciar a Galeria.
+O Compose constrói e inicia os dois serviços. A Galeria fica disponível em http://localhost:8001/docs e aceita conexões encaminhadas pela rede. O Processamento é acessível pelo host somente em http://localhost:8002, para testes locais; a porta não fica exposta aos outros PCs. A Galeria chama o Processamento pelo nome do serviço (`processing:8002`) na rede interna. O endpoint interno não autentica chamadas. O Compose aguarda o healthcheck do Processamento antes de iniciar a Galeria.
 
 O volume `./storage:/app/storage` mantém os arquivos enviados na pasta `storage/` do projeto. O banco galeria.db fica no mesmo volume e os dados sobrevivem a docker compose restart e docker compose down. Para encerrar, use `Ctrl+C`; para remover os contêineres e a rede, execute `docker compose down`.
 
 ### Abrir a interface gráfica
 
-Com os serviços no ar (script ou Docker), abra **http://localhost:8001/app** no navegador. Cadastre-se, entre, envie imagens e use a galeria, a prévia, o download e a aba Histórico. A galeria se atualiza sozinha a cada 5 segundos. Erros (tipo inválido, arquivo grande, falha de miniatura, sem conexão) aparecem na tela.
+Com os serviços no ar (script ou Docker), abra **http://localhost:8001/app** no computador servidor. Para outros PCs na mesma rede, use `http://IP_DO_SERVIDOR:8001/app` conforme as instruções acima. Cadastre-se, entre, envie imagens e use a galeria, a prévia, o download e a aba Histórico. A galeria se atualiza sozinha a cada 5 segundos. Erros (tipo inválido, arquivo grande, falha de miniatura, sem conexão) aparecem na tela.
 
 ## Exemplos com curl
 

@@ -82,7 +82,7 @@ Retorna somente os uploads do usuário autenticado, ordenados do mais recente pa
 
 ## Processamento — porta 8002
 
-No Docker Compose, a Galeria chama o Processamento pelo endereço interno `http://processing:8002`. A publicação `8002:8002` no Compose permite testes diretos pelo host; não é necessária à comunicação entre contêineres. Em execução local sem Docker, os dois serviços usam `localhost`.
+No Docker Compose, a Galeria chama o Processamento pelo endereço interno `http://processing:8002`. A porta do Processamento é publicada apenas em `127.0.0.1:8002` para testes locais no host; não fica acessível aos outros computadores da rede e não é necessária à comunicação entre contêineres. Em execução local sem Docker, os dois serviços usam `localhost`.
 
 O serviço não implementa autenticação própria nesta rota. `X-User-Context` é somente contexto para os logs e pode ser omitido; não deve ser tratado como credencial.
 

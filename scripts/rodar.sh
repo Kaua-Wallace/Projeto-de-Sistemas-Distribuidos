@@ -28,8 +28,10 @@ for _ in $(seq 1 50); do
     sleep 0.2
 done
 
-"$PY" -m uvicorn gallery_service.main:app --port 8001 &
+"$PY" -m uvicorn gallery_service.main:app --host 0.0.0.0 --port 8001 &
 PIDS+=($!)
 
-echo "Processamento: http://localhost:8002 | Galeria: http://localhost:8001 (Ctrl+C para parar)"
+echo "Processamento: http://localhost:8002"
+echo "Galeria neste computador: http://localhost:8001/app"
+echo "Na rede local, acesse http://<IP-DESTE-COMPUTADOR>:8001/app (descubra o IPv4 com ip -4 addr)."
 wait

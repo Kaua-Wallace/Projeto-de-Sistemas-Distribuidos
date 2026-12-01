@@ -15,9 +15,11 @@ for ($i = 0; $i -lt 50; $i++) {
     }
 }
 
-$gal = Start-Process -FilePath $py -ArgumentList "-m", "uvicorn", "gallery_service.main:app", "--port", "8001" -NoNewWindow -PassThru
+$gal = Start-Process -FilePath $py -ArgumentList "-m", "uvicorn", "gallery_service.main:app", "--host", "0.0.0.0", "--port", "8001" -NoNewWindow -PassThru
 
-Write-Host "Processamento: http://localhost:8002 | Galeria: http://localhost:8001 (Ctrl+C para parar)"
+Write-Host "Processamento: http://localhost:8002"
+Write-Host "Galeria neste PC: http://localhost:8001/app"
+Write-Host "Na rede local, acesse http://<IP-DESTE-PC>:8001/app (descubra o IPv4 com ipconfig)."
 try {
     Wait-Process -Id $proc.Id, $gal.Id
 } finally {

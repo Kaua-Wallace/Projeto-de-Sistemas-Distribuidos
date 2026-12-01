@@ -6,7 +6,7 @@ services:
       dockerfile: processing_service/Dockerfile
     container_name: galeria-processing
     ports:
-      - "8002:8002"          # host:contêiner (útil para testar o /health)
+      - "127.0.0.1:8002:8002" # testes locais; não expõe o serviço interno à rede
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8002/health')"]
       interval: 10s
