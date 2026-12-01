@@ -361,3 +361,98 @@ def test_token_expirado_e_rejeitado(gal):
     for t in galeria.tokens_expira:
         galeria.tokens_expira[t] = 0
     assert gal.get("/images", headers=headers).status_code == 401
+
+
+def test_saneamento_remove_registros_orfaos_no_startup(monkeypatch, tmp_path):
+    monkeypatch.setattr(galeria, "STORAGE", tmp_path)
+    galeria.usuarios.clear()
+    galeria.tokens.clear()
+    galeria.tokens_expira.clear()
+    galeria.imagens.clear()
+    galeria.historico.clear()
+
+    db_path = galeria.STORAGE / "galeria.db"
+    galeria.db.iniciar(db_path)
+
+    valido_id = "img-valida"
+    orfao_id = "img-orfao"
+
+    pasta_original = galeria.STORAGE / "originals" / "ana"
+    pasta_miniatura = galeria.STORAGE / "thumbnails" / "ana"
+    pasta_original.mkdir(parents=True, exist_ok=True)
+    pasta_miniatura.mkdir(parents=True, exist_ok=True)
+
+    original_valido = pasta_original / f"{valido_id}.png"
+    miniatura_valida = pasta_miniatura / f"{valido_id}.jpg"
+    original_valido.write_bytes(png())
+    miniatura_valida.write_bytes(b"miniatura")
+
+    original_orfao = pasta_original / f"{orfao_id}.png"
+    miniatura_orfa = pasta_miniatura / f"{orfao_id}.jpg"
+    original_orfao.write_bytes(png())
+
+    metadado_valido = {
+        "id": valido_id,
+        "autor": "ana",
+        "data": "2026-11-29T04:28:00",
+        "nome": "valida.png",
+        "tipo": "image/png",
+        "tamanho": len(png()),
+        "caminho_original": str(original_valido),
+        "caminho_miniatura": str(miniatura_valida),
+        "url_miniatura": f"/images/{valido_id}/thumbnail",
+    }
+    metadado_orfao = {
+        "id": orfao_id,
+        "autor": "ana",
+        "data": "2026-11-29T04:29:00",
+        "nome": "orfao.png",
+        "tipo": "image/png",
+        "tamanho": len(png()),
+        "caminho_original": str(original_orfao),
+        "caminho_miniatura": str(miniatura_orfa),
+        "url_miniatura": f"/images/{orfao_id}/thumbnail",
+    }
+
+    galeria.db.salvar_imagem(
+        metadado_valido,
+        {
+            "usuario": "ana",
+            "image_id": valido_id,
+            "nome": "valida.png",
+            "data": "2026-11-29T04:28:00",
+        },
+    )
+    galeria.db.salvar_imagem(
+        metadado_orfao,
+        {
+            "usuario": "ana",
+            "image_id": orfao_id,
+            "nome": "orfao.png",
+            "data": "2026-11-29T04:29:00",
+        },
+    )
+    galeria.db.fechar()
+
+    def cliente_processamento_teste():
+        return httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app_proc),
+            base_url=galeria.PROCESSING_URL,
+            timeout=galeria.PROCESSING_TIMEOUT_SECONDS,
+        )
+
+    monkeypatch.setattr(
+        galeria,
+        "criar_cliente_processamento",
+        cliente_processamento_teste,
+    )
+
+    with TestClient(galeria.app):
+        assert set(galeria.imagens.keys()) == {valido_id}
+        assert [h["image_id"] for h in galeria.historico] == [valido_id]
+
+    galeria.db.iniciar(db_path)
+    _, _, imagens, historico = galeria.db.carregar(agora=0)
+    galeria.db.fechar()
+    assert set(imagens.keys()) == {valido_id}
+    assert [h["image_id"] for h in historico] == [valido_id]
